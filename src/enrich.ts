@@ -44,13 +44,23 @@ async function generateImage(ai: AiRunner, images: ImageStore, origin: string, r
   try {
     const res = await ai.run(IMAGE_MODEL, { prompt: reading.image_prompt, steps: 4 });
     const b64: string | undefined = res && res.image;
-    if (!b64) return;
+    if (!b64) {
+      console.error('Workers AI image generation returned no image', {
+        date: (reading.date_raw || '').slice(0, 10),
+        model: IMAGE_MODEL,
+      });
+      return;
+    }
     const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
     const key = `${(reading.date_raw || '').slice(0, 10)}.png`;
     await images.put(key, bytes, { httpMetadata: { contentType: 'image/png' } });
     reading.image_url = `${origin}/images/${key}`;
-  } catch {
-    // leave image_url unset; the reading still stores fine
+  } catch (error) {
+    console.error('Workers AI image generation failed', {
+      date: (reading.date_raw || '').slice(0, 10),
+      model: IMAGE_MODEL,
+      error: error instanceof Error ? error.message.slice(0, 200) : 'Unknown error',
+    });
   }
 }
 
@@ -77,8 +87,12 @@ export async function enrichReading(ai: AiRunner | undefined, reading: Reading, 
       .filter(Boolean)
       .slice(0, 2);
     if (questions.length) reading.questions = questions;
-  } catch {
-    // Keep whatever we have; a failed enrichment must not drop the reading.
+  } catch (error) {
+    console.error('Workers AI reading enrichment failed', {
+      date: (reading.date_raw || '').slice(0, 10),
+      model: MODEL,
+      error: error instanceof Error ? error.message.slice(0, 200) : 'Unknown error',
+    });
   }
 
   if (opts.images && opts.origin) {
